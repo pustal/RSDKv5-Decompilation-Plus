@@ -242,7 +242,8 @@ void RSDK::Plus::MixFanGameAudio(void *stream, int32 length)
         return;
 
     SAMPLE_FORMAT *out = (SAMPLE_FORMAT *)stream;
-    int16 buffer[MIX_BUFFER_SIZE];
+    // Static: the audio thread is the only caller, and its stack is small on some consoles (the Wii's).
+    static int16 buffer[MIX_BUFFER_SIZE];
     for (int32 done = 0; done < length;) {
         const int32 count = length - done < MIX_BUFFER_SIZE ? length - done : MIX_BUFFER_SIZE;
         RSDKv2Host::MixAudio(buffer, (size_t)count);

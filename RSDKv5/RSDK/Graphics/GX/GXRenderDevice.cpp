@@ -388,6 +388,13 @@ void RenderDevice::FlipScreen()
 }
 
 void RenderDevice::Release(bool32 isRefresh) {
+    // (Plus) Stop showing and drawing from the buffers before freeing them: the video
+    // interface would otherwise keep scanning out the freed frame buffer while the app exits.
+    GX_AbortFrame();
+    VIDEO_SetBlack(TRUE);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+
     if (scanlines)
         free(scanlines);
     if (fbGX)
