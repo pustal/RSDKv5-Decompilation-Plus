@@ -61,7 +61,7 @@ wut_create_rpx(RetroEngine)
 wut_create_wuhb(RetroEngine
     NAME      "Sonic Mania (RSDKv5 Plus)"
     SHORTNAME "Sonic Mania"
-    AUTHOR    "RSDKModding, Clownacy, Eduardo Martins"
+    AUTHOR    "RSDKModding, Clownacy, pustal"
     ICON      "${CMAKE_CURRENT_SOURCE_DIR}/platforms/wiiu/icon.png"
     TVSPLASH  "${CMAKE_CURRENT_SOURCE_DIR}/platforms/wiiu/tv.png"
     DRCSPLASH "${CMAKE_CURRENT_SOURCE_DIR}/platforms/wiiu/drc.png"

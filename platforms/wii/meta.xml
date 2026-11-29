@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <app version="1">
   <name>Sonic Mania (RSDKv5 Plus)</name>
-  <coder>RSDKModding, Mefiresu (Wii), Eduardo Martins (Plus)</coder>
+  <coder>RSDKModding, Mefiresu (Wii), pustal (Plus)</coder>
   <version>1.12.3</version>
   <release_date>20261129000000</release_date>
   <short_description>RSDKv5-Decompilation-Plus</short_description>
