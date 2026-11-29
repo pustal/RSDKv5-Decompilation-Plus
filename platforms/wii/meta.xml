@@ -2,14 +2,14 @@
 <app version="1">
   <name>Sonic Mania (RSDKv5 Plus)</name>
   <coder>RSDKModding, Mefiresu (Wii), Eduardo Martins (Plus)</coder>
-  <version>1.12.2</version>
-  <release_date>20261118000000</release_date>
+  <version>1.12.3</version>
+  <release_date>20261129000000</release_date>
   <short_description>RSDKv5-Decompilation-Plus</short_description>
   <long_description>Sonic Mania's decompilation with the Plus module: Sonic 1, 2 and CD from their own packs, Sonic Mania's music for them, and the Plus menu (Minus button).
 
-Bring your own game data: copy Data.rsdk to sd:/RSDKv5/, and retro packs to sd:/RSDKv5/retro/.
+Bring your own game data: copy Data.rsdk to RSDKv5/ on the SD card or a USB drive, retro packs to RSDKv5/retro/ and Sonic Nexus to RSDKv5/fan/sonic-nexus.bin. The folder with the game is used (the device the app started from first); the other device's retro and fan folders are read too.
 
-Add the argument path=/OtherFolder/ to read the data from another folder.</long_description>
+Add the argument path=usb:/OtherFolder/ to read the data from another folder.</long_description>
   <arguments>
   </arguments>
 </app>
