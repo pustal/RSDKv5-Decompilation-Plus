@@ -29,6 +29,81 @@ RetroEngine RSDK::engine = RetroEngine();
 #if RETRO_PLATFORM == RETRO_WII
 // Custom data path for handling multiple instances
 char wiiCustomPath[32] = BASE_PATH;
+
+#include <sys/stat.h>
+
+namespace
+{
+/** (Plus) Whether @p path is a folder (libfat's devices: "sd:/RSDKv5/", "usb:/RSDKv5/retro/"). */
+bool WiiFolderExists(const std::string &path)
+{
+    struct stat info;
+    const std::string trimmed = !path.empty() && path.back() == '/' ? path.substr(0, path.size() - 1) : path;
+    return stat(trimmed.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+/** (Plus) Whether @p path is a file. */
+bool WiiFileExists(const std::string &path)
+{
+    struct stat info;
+    return stat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode);
+}
+
+/** (Plus) Whether the data folder @p folder ("sd:/RSDKv5/") holds something to play: Data.rsdk, or retro packs or fan games. */
+bool WiiFolderHasGameData(const std::string &folder)
+{
+    return WiiFileExists(folder + "Data.rsdk") || WiiFolderExists(folder + "retro") || WiiFolderExists(folder + "fan");
+}
+
+/**
+ * (Plus) Chooses the data folder between the SD card and a USB drive, when
+ * the Homebrew Channel's meta.xml gave none (path=): the folder
+ * "<device>:/RSDKv5/" with game data in it, looking first on the device the
+ * app was started from (argv[0], "usb:/apps/SonicManiaPlus/boot.dol"), then
+ * on the SD card, then on the USB drive. Without game data anywhere, the
+ * first of those with an RSDKv5 folder, else the starting device's (or the
+ * SD card's). fatInitDefault() (InitCoreAPI()) has mounted both devices.
+ *
+ * The other device's retro packs and fan games ("<device>:/RSDKv5/retro/",
+ * and "fan/" next to it) are found too (Plus::AddPackFolder()), so Data.rsdk
+ * can stay on the SD card while the bigger packs go on the USB drive.
+ */
+void ResolveWiiDataFolder(int32 argc, char *argv[])
+{
+    std::vector<std::string> devices;
+    if (argc > 0 && argv[0]) {
+        const char *colon = strchr(argv[0], ':');
+        if (colon && colon != argv[0])
+            devices.push_back(std::string(argv[0], (size_t)(colon - argv[0]))); // "sd" or "usb".
+    }
+    for (const char *device : { "sd", "usb" }) {
+        if (std::find(devices.begin(), devices.end(), device) == devices.end())
+            devices.push_back(device);
+    }
+
+    std::string chosen;
+    for (const std::string &device : devices) {
+        if (WiiFolderHasGameData(device + ":" + BASE_PATH)) {
+            chosen = device;
+            break;
+        }
+    }
+    for (size_t d = 0; chosen.empty() && d < devices.size(); ++d) {
+        if (WiiFolderExists(devices[d] + ":" + BASE_PATH))
+            chosen = devices[d];
+    }
+    if (chosen.empty())
+        chosen = devices.front();
+    snprintf(wiiCustomPath, sizeof(wiiCustomPath), "%s:%s", chosen.c_str(), BASE_PATH);
+
+#if RETRO_USE_PLUS
+    for (const std::string &device : devices) {
+        if (device != chosen && WiiFolderExists(device + ":" + BASE_PATH + "retro"))
+            RSDK::Plus::AddPackFolder(device + ":" + BASE_PATH + "retro/");
+    }
+#endif
+}
+} // namespace
 #endif
 
 int32 RSDK::RunRetroEngine(int32 argc, char *argv[])
@@ -624,6 +699,9 @@ void RSDK::ParseArguments(int32 argc, char *argv[])
 #if RETRO_REV02
     sceneInfo.filter = 0;
 #endif
+#if RETRO_PLATFORM == RETRO_WII
+    bool customPathGiven = false; // (Plus) meta.xml's path= argument.
+#endif
 
     for (int32 a = 0; a < argc; ++a) {
         const char *find = "";
@@ -669,10 +747,17 @@ void RSDK::ParseArguments(int32 argc, char *argv[])
         // Parse potential custom path from meta.xml
         find = strstr(argv[a], "path=");
         if (find) {
-            strcpy(wiiCustomPath, &find[5]);
+            snprintf(wiiCustomPath, sizeof(wiiCustomPath), "%s", &find[5]); // (Plus) Bounded: the buffer is 32 bytes.
+            customPathGiven = true;
         }
 #endif
     }
+
+#if RETRO_PLATFORM == RETRO_WII
+    // (Plus) Without path=, the data folder is on the SD card or a USB drive, whichever has the game.
+    if (!customPathGiven)
+        ResolveWiiDataFolder(argc, argv);
+#endif
 }
 
 void RSDK::InitEngine()

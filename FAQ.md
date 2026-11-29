@@ -72,7 +72,7 @@ A: Turn the Plus DLC on (see the first question) if you own Sonic Origins Plus: 
 
 # Wii, Wii U and PlayStation Vita
 ### Q: Where does the data go?
-A: In an `RSDKv5` folder: `sd:/RSDKv5/` on the Wii and the Wii U, `ux0:data/RSDKv5/` on the Vita, with the retro packs in its `retro` folder. On the Wii, the Homebrew Channel argument `path=/OtherFolder/` reads it from another folder.
+A: In an `RSDKv5` folder: on the Wii `RSDKv5/` on the SD card or a USB drive (the one that has the game, the device the app started from first; the other device's `retro` and `fan` folders are read too), `sd:/RSDKv5/` on the Wii U, `ux0:data/RSDKv5/` on the Vita, with the retro packs in its `retro` folder. On the Wii, the Homebrew Channel argument `path=usb:/OtherFolder/` (or `sd:/...`) reads it from another folder.
 
 ### Q: Can I convert Sonic Origins' audio and videos on these consoles?
 A: The audio, yes. The videos, no: decoding Sonic Origins' 1080p VP9 videos would take these consoles hours, so convert them on a computer, phone or TV and copy the `-origins-video.rsdk` packs over.
