@@ -22,6 +22,8 @@ struct InputDeviceWii : InputDevice {
     uint8 stateSelect;
     float hDelta_L;
     float vDelta_L;
+    uint8 stickDirectionsPrev; ///< (Plus) The left stick's directions out of its dead zone last frame (UpdateInput()).
+    bool confirmPrev;          ///< (Plus) A or Start was held last frame (UpdateInput()).
 };
 
 void InitWiiInputAPI();

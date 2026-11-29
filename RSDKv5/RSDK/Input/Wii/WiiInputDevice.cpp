@@ -100,7 +100,29 @@ void RSDK::SKU::InputDeviceWii::UpdateInput() {
     }
 #endif
 
-    this->anyPress = (this->buttonMasks != this->buttonMasksPrev);
+    // (Plus) Which device was used last, as the other platforms' devices keep it: Sonic
+    // Mania gives player 1 (and then player 2) to the device whose timer is lowest
+    // (GetFilteredInputDeviceID()). Without it every device stayed at 0 and the first
+    // one listed, a Wii Remote, always won, even when the GameCube controller was used.
+    // [0]: any button or a stick leaving or entering its dead zone; [1]: a confirm
+    // button (A or B, as the Wii flips the confirm button, or Start).
+    const uint32 pressed = this->buttonMasks & ~this->buttonMasksPrev;
+    const uint8 stickDirections = (this->vDelta_L > INPUT_DEADZONE ? 1 : 0) | (this->vDelta_L < -INPUT_DEADZONE ? 2 : 0)
+                                  | (this->hDelta_L < -INPUT_DEADZONE ? 4 : 0) | (this->hDelta_L > INPUT_DEADZONE ? 8 : 0);
+    const bool stickMoved = stickDirections != this->stickDirectionsPrev;
+    this->stickDirectionsPrev = stickDirections;
+
+    this->anyPress = (this->buttonMasks != this->buttonMasksPrev) || stickMoved;
+    if (pressed || stickMoved)
+        this->inactiveTimer[0] = 0;
+    else if (this->inactiveTimer[0] < 0x7FFFFFFF)
+        ++this->inactiveTimer[0];
+    const bool confirmNow = this->stateA || this->stateB || this->stateStart;
+    if (confirmNow && !this->confirmPrev)
+        this->inactiveTimer[1] = 0;
+    else if (this->inactiveTimer[1] < 0x7FFFFFFF)
+        ++this->inactiveTimer[1];
+    this->confirmPrev     = confirmNow;
     this->buttonMasksPrev = this->buttonMasks;
 
     this->ProcessInput(CONT_ANY);
@@ -153,6 +175,9 @@ RSDK::SKU::InputDeviceWii *RSDK::SKU::InitWiiInputDevice(uint32 id) {
     device->disabled    = false;
     device->gamepadType = (DEVICE_API_WII << 16) | (DEVICE_TYPE_CONTROLLER << 8) | (DEVICE_SWITCH_PRO << 0); // FIXME
     device->id          = id;
+    // (Plus) Not used yet: any device that has been used counts as more recent (see UpdateInput()).
+    device->inactiveTimer[0] = 0x7FFFFFFF;
+    device->inactiveTimer[1] = 0x7FFFFFFF;
 
     for (int32 i = 0; i < PLAYER_COUNT; ++i) {
         if (inputSlots[i] == id) {
