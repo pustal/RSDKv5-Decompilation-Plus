@@ -39,6 +39,7 @@ struct MusicPlaybackInfo {
     int chunkFrames;                     ///< Frames in chunk.
     int chunkPos;                        ///< The next frame of chunk to use.
     bool primed;     ///< frameA and frameB hold the first two frames.
+    int memorySlot;  ///< Which VorbisMemory() block vorbis works in (Audio.cpp).
     bool trackLoop;
     bool loaded;
 };

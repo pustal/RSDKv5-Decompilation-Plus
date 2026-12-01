@@ -1,8 +1,8 @@
 /*
  * Relocation stub: entry point.
  *
- * The forwarder copies this stub (stub.S + stub.c, linked at 0x80001800 by
- * stub.ld) into the free low-memory area at 0x80001800..0x80003000 and jumps
+ * The forwarder copies this stub (stub.S + stub.c, linked at 0x80001A00 by
+ * stub.ld) into the free low-memory area at 0x80001A00..0x80003000 and jumps
  * here with interrupts off and the game's DOL waiting in high MEM2:
  *   r3 = the DOL's bytes, r4 = the command line (argv strings), r5 = its length.
  *

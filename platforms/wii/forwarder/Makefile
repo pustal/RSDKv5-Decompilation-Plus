@@ -6,7 +6,7 @@
 #                 connection: see README.md)
 #   make clean
 #
-# The relocation stub (stub/) is linked on its own at 0x80001800, turned into
+# The relocation stub (stub/) is linked on its own at 0x80001A00, turned into
 # a flat binary, and embedded in the forwarder with bin2o.
 
 ifeq ($(strip $(DEVKITPPC)),)
@@ -20,7 +20,7 @@ TARGET  := forwarder
 PYTHON  ?= python3
 
 # Leave the stub room for its stack (stub.S puts it at 0x80002FF0): the same limit as kStubAreaEnd in main.c.
-STUB_MAX_BYTES := 0x1600
+STUB_MAX_BYTES := 0x1400
 
 CFLAGS   := -O2 -Wall -Wextra $(MACHDEP) -I$(BUILD) -I$(LIBOGC_INC)
 LDFLAGS  := $(MACHDEP) -Wl,-Map,$(BUILD)/$(TARGET).map

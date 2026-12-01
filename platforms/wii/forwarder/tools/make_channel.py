@@ -13,8 +13,10 @@ What goes in the WAD:
     material, no TEV stages, so the default "show the texture" setup is used),
     an animation that just holds the picture's alpha, and half a second of
     silent sound.
-  - content 1, the forwarder DOL (the boot content: IOS loads it as it loads
-    any channel's boot program).
+  - content 1, the forwarder DOL, the boot content. IOS loads it as any
+    channel's boot program but starts it at 0x80003400 with address
+    translation off, so a branch to the DOL's entry point is added there
+    (add_nand_entry()).
 
 Needs Python 3.10+, Pillow and libWiiPy (pip install pillow libWiiPy), and an
 Internet connection: the certificate chain every WAD carries is downloaded
@@ -414,6 +416,47 @@ def make_ticket(title_key_encrypted: bytes) -> bytes:
     return ticket
 
 
+# --- Boot content ----------------------------------------------------------------------
+
+#: Where a channel's boot program starts: IOS releases the CPU at 0x3400 (0x80003400) with address
+#: translation off, whatever the DOL's entry point says (Nintendo's boot program is linked there).
+NAND_BOOT_ADDRESS = 0x80003400
+#: Bytes of the section added there (one branch; 32 keeps the section cache-line sized).
+NAND_BOOT_BYTES = 0x20
+
+
+def add_nand_entry(dol: bytes) -> bytes:
+    """
+    @p dol with a tiny text section at 0x80003400 holding one branch to its
+    entry point, so that it can be a channel's boot content. libogc's start
+    code (crt0) copes with being entered in real mode: it sets the BATs up
+    itself, switching translation on (__InitBATS / __realmode), exactly as it
+    does when the Homebrew Channel starts a program. The branch is relative,
+    so it works with translation off (0x3400 to 0x3F00, physical) too.
+    """
+    header = bytearray(dol[:0x100])
+    offsets = list(struct.unpack(">18I", header[0x00:0x48]))
+    addresses = list(struct.unpack(">18I", header[0x48:0x90]))
+    sizes = list(struct.unpack(">18I", header[0x90:0xD8]))
+    entry = struct.unpack(">I", header[0xE0:0xE4])[0]
+    for i in range(18):
+        if sizes[i] and addresses[i] < NAND_BOOT_ADDRESS + NAND_BOOT_BYTES and NAND_BOOT_ADDRESS < addresses[i] + sizes[i]:
+            raise ValueError("the DOL already uses 0x80003400")
+    slot = next((i for i in range(7) if not sizes[i]), None)
+    if slot is None:
+        raise ValueError("the DOL has no free text section")
+    distance = entry - NAND_BOOT_ADDRESS
+    if not 0 < distance < 0x2000000:
+        raise ValueError("the entry point is out of branch range of 0x80003400")
+    code = be32(0x48000000 | (distance & 0x03FFFFFC)).ljust(NAND_BOOT_BYTES, b"\0")  # b entry
+    body = pad_to(bytes(dol), 32)
+    offsets[slot], addresses[slot], sizes[slot] = len(body), NAND_BOOT_ADDRESS, NAND_BOOT_BYTES
+    header[0x00:0x48] = struct.pack(">18I", *offsets)
+    header[0x48:0x90] = struct.pack(">18I", *addresses)
+    header[0x90:0xD8] = struct.pack(">18I", *sizes)
+    return bytes(header) + body[0x100:] + code
+
+
 def make_wad(contents: list[bytes]) -> bytes:
     title_key = secrets.token_bytes(16)
     title = libWiiPy.title.Title()
@@ -453,7 +496,7 @@ def main() -> int:
     check_opening_bnr(bnr)
     if args.bnr:
         args.bnr.write_bytes(bnr)
-    contents = [bnr, args.dol.read_bytes()]
+    contents = [bnr, add_nand_entry(args.dol.read_bytes())]
     wad = make_wad(contents)
     check_wad(wad, contents)
     os.makedirs(args.out.parent, exist_ok=True)

@@ -329,6 +329,26 @@ void MixAudio(Sint16 *output, size_t samples)
 // Music
 // ---------------------
 
+/** (Plus) Bytes of working memory each music track's decoder gets (as RSDKv5 gives its own). */
+#define VORBIS_MEMORY_BYTES (512 * 1024)
+
+/** (Plus) The two working-memory blocks (allocated when first needed, freed by ReleaseSoundDevice()). */
+static char *vorbisMemory[2] = { nullptr, nullptr };
+
+/**
+ * (Plus) Working memory @p slot for stb_vorbis, so that it never falls back
+ * to alloca(): decoding happens on the host's audio thread, whose stack is
+ * small on some consoles (8 KiB by default on the Wii, where the decoder's
+ * temporary buffers overflowed it and corrupted memory). Two blocks, so the
+ * next track can be opened while the current one plays. Null when out of memory.
+ */
+static char *VorbisMemory(int slot)
+{
+    if (!vorbisMemory[slot])
+        vorbisMemory[slot] = (char *)malloc(VORBIS_MEMORY_BYTES);
+    return vorbisMemory[slot];
+}
+
 /** Frees the music track (the decompilation's freeMusInfo()). Under audioLock. */
 void FreeMusicLocked()
 {
@@ -367,8 +387,23 @@ void LoadMusic(void *userdata)
         StopMusic();
         return;
     }
+    // The working memory not used by the track playing (see VorbisMemory()).
+    int slot = 0;
+    {
+        std::lock_guard<std::mutex> guard(audioLock);
+        slot = musInfo.vorbis ? 1 - musInfo.memorySlot : 0;
+    }
+    stb_vorbis_alloc memory;
+    memory.alloc_buffer                 = VorbisMemory(slot);
+    memory.alloc_buffer_length_in_bytes = VORBIS_MEMORY_BYTES;
+    if (!memory.alloc_buffer) {
+        PrintLog("Unable to play music '%s': out of memory", trackPtr->fileName);
+        CloseFile2(&file);
+        StopMusic();
+        return;
+    }
     int error          = 0;
-    stb_vorbis *vorbis = stb_vorbis_open_memory(file.fileBuffer, file.vFileSize, &error, nullptr);
+    stb_vorbis *vorbis = stb_vorbis_open_memory(file.fileBuffer, file.vFileSize, &error, &memory);
     if (!vorbis) {
         PrintLog("Unable to decode music '%s' (stb_vorbis error %d)", trackPtr->fileName, error);
         CloseFile2(&file);
@@ -381,6 +416,7 @@ void LoadMusic(void *userdata)
     FreeMusicLocked();
     musInfo.fileInfo       = file;
     musInfo.vorbis         = vorbis;
+    musInfo.memorySlot     = slot;
     musInfo.sourceRate     = info.sample_rate > 0 ? (int)info.sample_rate : AUDIO_FREQUENCY;
     musInfo.sourceChannels = info.channels;
     musInfo.primed         = false;
@@ -624,4 +660,9 @@ void ReleaseSoundDevice()
     ReleaseGlobalSfx();
     std::lock_guard<std::mutex> guard(audioLock);
     audioEnabled = false;
+    // No track is open any more (StopMusic()): the decoders' memory can go.
+    for (char *&block : vorbisMemory) {
+        free(block);
+        block = nullptr;
+    }
 }

@@ -1,7 +1,7 @@
 /*
  * Relocation stub: loads a DOL to its final place and starts it.
  *
- * Runs from 0x80001800 (see stub.S) after the forwarder has shut libogc down,
+ * Runs from 0x80001A00 (see stub.S) after the forwarder has shut libogc down,
  * so it uses nothing but the CPU: no library, no globals (stub.ld puts
  * everything in one section anyway), no calls the compiler could turn into
  * memcpy()/memset() (the Makefile builds it -ffreestanding with loop

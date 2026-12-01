@@ -54,6 +54,9 @@ static void JoinAsyncThread() {
 }
 
 
+/** Stack size of the audio thread (see AudioDevice::Init()). */
+static const u32 kAudioThreadStackBytes = 64 * 1024;
+
 bool32 AudioDevice::Init() {
     InitAudioChannels();
 
@@ -68,7 +71,9 @@ bool32 AudioDevice::Init() {
     thread_running    = true;
     audio_thread_done = false;
     LWP_InitQueue(&audio_queue);
-    LWP_CreateThread(&audio_thread, AudioThread, NULL, NULL, 0, 67);
+    // 64 KiB of stack rather than libogc's default 8: the mixing it runs can
+    // decode Ogg Vorbis (stb_vorbis), which needs more than 8 KiB.
+    LWP_CreateThread(&audio_thread, AudioThread, NULL, NULL, kAudioThreadStackBytes, 67);
 
     // Start audio
     AESND_SetVoiceStop(aesnd_pb, false);

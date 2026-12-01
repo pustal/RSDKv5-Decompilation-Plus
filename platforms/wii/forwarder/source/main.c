@@ -14,7 +14,7 @@
  *      the device its data is read from;
  *   2. close the SD/USB drivers and shut libogc down (SYS_SHUTDOWN), turn the
  *      interrupts off;
- *   3. copy the relocation stub (../stub, linked at 0x80001800) to the free
+ *   3. copy the relocation stub (../stub, linked at 0x80001A00) to the free
  *      low-memory area and jump to it: it copies the DOL's sections over this
  *      program, fills in libogc's argv block, and jumps to the game.
  *
@@ -41,7 +41,17 @@
 #define kDolPath "/apps/SonicManiaPlus/boot.dol"
 
 /** Where the relocation stub runs (stub.ld), and the end of the area it may use. */
-#define kStubAddress 0x80001800u
+#define kStubAddress 0x80001A00u
+/*
+ * Left alone, and cleared: 0x80001800 is where the Homebrew Channel keeps its
+ * "return to the loader" stub, which libogc's exit() jumps to when it finds
+ * the "STUBHAXX" marker at 0x80001804. Launched from the Wii Menu there is no
+ * such loader, so the marker is wiped (the game's exit then goes back to the
+ * Wii Menu), and the relocation stub stays clear of that address (Dolphin
+ * also stops emulation when a program jumps there).
+ */
+#define kLoaderStubAddress 0x80001800u
+#define kLoaderStubBytes   0x20u
 #define kStubAreaEnd 0x80002E00u // Leaves room for its stack, below 0x80002FF0 (stub.S).
 
 /** RAM the DOL's sections may go to: MEM1 above the low-memory globals, and MEM2. */
@@ -283,6 +293,8 @@ int main(void)
 	_CPU_ISR_Disable(level);
 	(void)level; // Never restored: the game sets the interrupts up itself.
 
+	memset((void *)kLoaderStubAddress, 0, kLoaderStubBytes);
+	DCFlushRange((void *)kLoaderStubAddress, kLoaderStubBytes);
 	memcpy((void *)kStubAddress, stub_bin, stub_bin_size);
 	DCFlushRange((void *)kStubAddress, stub_bin_size);
 	ICInvalidateRange((void *)kStubAddress, stub_bin_size);
