@@ -23,6 +23,20 @@ A channel's banner and icon are loaded by the Wii Menu itself. A broken one can 
 
 To remove the channel, uninstall title `00010001-SMDP` with the same WAD manager, or delete it in Wii Settings → Data Management → Channels.
 
+## Cover art (USB Loader GX, GameTDB)
+
+`art/covers/` holds cover art for the channel, ID `SMDP`, in the formats GameTDB publishes. The folders follow USB Loader GX's layout, so they can be copied into `sd:/images/` (or wherever its covers folder is set):
+
+| File | Size | What |
+|---|---|---|
+| `SMDP.png` | 176×248 | 3D cover (a case in perspective, transparent around it) |
+| `2D/SMDP.png` | 160×224 | 2D cover (the front) |
+| `full/SMDP.png` | 1024×680 | full cover: back, spine and front |
+| `disc/SMDP.png` | 160×160 | disc |
+| `HQ/SMDP.png` | 2048×1360 | full cover at twice the size, for a GameTDB submission |
+
+`tools/make_covers.py` draws them from `art/logo.png` and `art/plus-icon.png` (`python3 tools/make_covers.py`). It needs Pillow, NumPy, and the Comfortaa and Open Sans fonts. The style follows GameTDB's homebrew covers (a white band at the top), without any Nintendo logo, rating mark or game screenshot.
+
 ## Building
 
 You need devkitPPC and libogc, Python 3.10+ with `pip install pillow libWiiPy`, and an Internet connection.
