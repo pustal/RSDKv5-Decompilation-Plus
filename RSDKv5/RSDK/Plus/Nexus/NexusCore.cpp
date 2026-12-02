@@ -42,8 +42,179 @@
 
 #include "NexusCore.hpp"
 
+// ---------------------
+// Memory
+// ---------------------
+
+namespace RSDKv2Host
+{
+namespace Memory
+{
+/**
+ * A first-fit allocator over the blocks the host lends (Host::memory): the
+ * core's heap allocations (macros below) are served from them, then from
+ * malloc() when they are full or there are none. Free blocks are kept in one
+ * list in address order, so neighbours merge when freed. Every allocation
+ * starts 32 bytes (a cache line, the largest alignment the core needs) after
+ * its header and is a multiple of 32 bytes long.
+ */
+const size_t kAlignment = 32;
+
+/** At the start of every block, free or allocated: its size, header included. */
+struct BlockHeader {
+    size_t size;
+    BlockHeader *next; ///< The next free block (free blocks only).
+    uint32_t magic;    ///< kAllocatedMagic while allocated.
+};
+static_assert(sizeof(BlockHeader) <= kAlignment, "the header must fit before the first aligned byte");
+
+const uint32_t kAllocatedMagic = 0x4E585553; // "NXUS"
+
+/** The lent blocks, as set by Init(); @c active is false once Release() has given them back. */
+MemoryRegion regions[kMaxMemoryRegions];
+bool active = false;
+BlockHeader *freeList = nullptr;
+std::mutex lock;
+
+size_t AlignUp(size_t value) { return (value + kAlignment - 1) & ~(kAlignment - 1); }
+
+/** True when @p pointer lies in one of the lent blocks (given back or not). */
+bool InRegions(const void *pointer)
+{
+    const uintptr_t address = (uintptr_t)pointer;
+    for (const MemoryRegion &region : regions) {
+        const uintptr_t start = (uintptr_t)region.start;
+        if (region.start && address >= start && address < start + region.size)
+            return true;
+    }
+    return false;
+}
+
+/** Inserts @p block into the free list in address order, merging it with the free blocks right before and after it. */
+void InsertFree(BlockHeader *block)
+{
+    BlockHeader *previous = nullptr;
+    BlockHeader *next     = freeList;
+    while (next && next < block) {
+        previous = next;
+        next     = next->next;
+    }
+    block->magic = 0;
+    block->next  = next;
+    if (next && (char *)block + block->size == (char *)next) {
+        block->size += next->size;
+        block->next = next->next;
+    }
+    if (previous && (char *)previous + previous->size == (char *)block) {
+        previous->size += block->size;
+        previous->next = block->next;
+    }
+    else if (previous) {
+        previous->next = block;
+    }
+    else {
+        freeList = block;
+    }
+}
+
+/** Takes the lent blocks of @p host, each as one free block (they never touch, so they never merge). */
+void Start(const Host &host)
+{
+    std::lock_guard<std::mutex> guard(lock);
+    freeList = nullptr;
+    for (int i = 0; i < kMaxMemoryRegions; ++i) {
+        regions[i] = host.memory[i];
+        if (!regions[i].start)
+            continue;
+        const uintptr_t start = AlignUp((uintptr_t)regions[i].start);
+        const uintptr_t end   = ((uintptr_t)regions[i].start + regions[i].size) & ~(uintptr_t)(kAlignment - 1);
+        if (end <= start + 2 * kAlignment)
+            continue;
+        BlockHeader *block = (BlockHeader *)start;
+        block->size        = end - start;
+        InsertFree(block);
+    }
+    active = true;
+}
+
+/** Gives the lent blocks back: nothing is allocated from them any more, and freeing what still points into them does nothing. */
+void Stop()
+{
+    std::lock_guard<std::mutex> guard(lock);
+    freeList = nullptr;
+    active   = false;
+}
+
+void *Allocate(size_t size)
+{
+    if (!size)
+        size = 1;
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        const size_t needed = kAlignment + AlignUp(size);
+        BlockHeader *previous = nullptr;
+        for (BlockHeader *block = active ? freeList : nullptr; block; previous = block, block = block->next) {
+            if (block->size < needed)
+                continue;
+            BlockHeader *next = block->next;
+            if (block->size - needed >= 2 * kAlignment) {
+                // Split: the rest stays free, where this block was in the list.
+                BlockHeader *rest = (BlockHeader *)((char *)block + needed);
+                rest->size        = block->size - needed;
+                rest->next        = next;
+                rest->magic       = 0;
+                next              = rest;
+                block->size       = needed;
+            }
+            if (previous)
+                previous->next = next;
+            else
+                freeList = next;
+            block->magic = kAllocatedMagic;
+            block->next  = nullptr;
+            return (char *)block + kAlignment;
+        }
+    }
+    return malloc(size);
+}
+
+void Free(void *pointer)
+{
+    if (!pointer)
+        return;
+    if (!InRegions(pointer)) {
+        free(pointer);
+        return;
+    }
+    std::lock_guard<std::mutex> guard(lock);
+    BlockHeader *block = (BlockHeader *)((char *)pointer - kAlignment);
+    if (!active || block->magic != kAllocatedMagic)
+        return; // Given back already, or not one of ours (never freed twice).
+    InsertFree(block);
+}
+
+void *AllocateZeroed(size_t count, size_t size)
+{
+    if (size && count > (size_t)-1 / size)
+        return nullptr;
+    void *pointer = Allocate(count * size);
+    if (pointer)
+        memset(pointer, 0, count * size);
+    return pointer;
+}
+} // namespace Memory
+} // namespace RSDKv2Host
+
 namespace RSDKv2
 {
+// (Plus) The core's heap allocations go to the host's lent memory first (Memory above).
+inline void *CoreMalloc(size_t size) { return RSDKv2Host::Memory::Allocate(size); }
+inline void *CoreCalloc(size_t count, size_t size) { return RSDKv2Host::Memory::AllocateZeroed(count, size); }
+inline void CoreFree(void *pointer) { RSDKv2Host::Memory::Free(pointer); }
+#define malloc(size)        CoreMalloc(size)
+#define calloc(count, size) CoreCalloc(count, size)
+#define free(pointer)       CoreFree(pointer)
+
 #include "RSDKv2/RetroEngine.hpp"
 
 #include "RSDKv2/Animation.cpp"
@@ -66,6 +237,10 @@ namespace RSDKv2
 #include "RSDKv2/Userdata.cpp"
 #include "RSDKv2/Video.cpp"
 
+#undef malloc
+#undef calloc
+#undef free
+
 /** The host's functions (Init()). */
 RSDKv2Host::Host host;
 
@@ -80,7 +255,7 @@ void HostLog(const char *text)
 /**
  * RSDKv2's largest tables (7.5 MB: graphics, layouts, scripts, tiles, stage
  * lists), which the decompilation keeps as static arrays, are allocated
- * while the game runs instead: as static arrays they would take that memory
+ * (from the host's lent memory first, see Memory) while the game runs instead: as static arrays they would take that memory
  * from every game the engine plays, and the Wii's executable must fit in its
  * 24 MB of MEM1. Zeroed, as static arrays start.
  *
@@ -88,24 +263,24 @@ void HostLog(const char *text)
  */
 bool AllocateLargeData()
 {
-    GraphicData  = static_cast<byte *>(calloc(GFXDATA_MAX, sizeof(byte)));
-    stageList    = static_cast<SceneInfo(*)[0x100]>(calloc(STAGELIST_MAX, sizeof(*stageList)));
-    StageLayouts = static_cast<TileLayer *>(calloc(LAYER_COUNT, sizeof(TileLayer)));
-    StageTiles   = static_cast<Tiles128x128 *>(calloc(1, sizeof(Tiles128x128)));
-    TileGfx      = static_cast<byte *>(calloc(TILESET_SIZE, sizeof(byte)));
-    ScriptData   = static_cast<int *>(calloc(SCRIPTDATA_COUNT, sizeof(int)));
+    GraphicData  = static_cast<byte *>(CoreCalloc(GFXDATA_MAX, sizeof(byte)));
+    stageList    = static_cast<SceneInfo(*)[0x100]>(CoreCalloc(STAGELIST_MAX, sizeof(*stageList)));
+    StageLayouts = static_cast<TileLayer *>(CoreCalloc(LAYER_COUNT, sizeof(TileLayer)));
+    StageTiles   = static_cast<Tiles128x128 *>(CoreCalloc(1, sizeof(Tiles128x128)));
+    TileGfx      = static_cast<byte *>(CoreCalloc(TILESET_SIZE, sizeof(byte)));
+    ScriptData   = static_cast<int *>(CoreCalloc(SCRIPTDATA_COUNT, sizeof(int)));
     return GraphicData && stageList && StageLayouts && StageTiles && TileGfx && ScriptData;
 }
 
 /** Frees what AllocateLargeData() allocated. */
 void FreeLargeData()
 {
-    free(GraphicData);
-    free(stageList);
-    free(StageLayouts);
-    free(StageTiles);
-    free(TileGfx);
-    free(ScriptData);
+    CoreFree(GraphicData);
+    CoreFree(stageList);
+    CoreFree(StageLayouts);
+    CoreFree(StageTiles);
+    CoreFree(TileGfx);
+    CoreFree(ScriptData);
     GraphicData  = nullptr;
     stageList    = nullptr;
     StageLayouts = nullptr;
@@ -121,6 +296,7 @@ bool RSDKv2Host::Init(const Host &host, const char *dataFile, int32_t screenWidt
     using namespace RSDKv2;
     Release();
     RSDKv2::host = host;
+    Memory::Start(host);
 
     // A fresh engine each time: the game may have been played before in this session.
     Engine = RetroEngine();
@@ -187,6 +363,7 @@ void RSDKv2Host::Release()
         Engine.Release();
     CloseFile();
     FreeLargeData();
+    Memory::Stop(); // Last: everything above frees into the lent memory.
 }
 
 #include "NexusUndef.hpp"

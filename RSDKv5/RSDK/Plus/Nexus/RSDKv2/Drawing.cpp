@@ -22,12 +22,11 @@ byte *GraphicData = nullptr; // (Plus) See Drawing.hpp.
 ushort *OutputBuffer = nullptr;
 
 int InitRenderDevice() {
-    // (Plus) No window: only the frame buffers (SetScreenSize() has set the width).
-    Engine.FrameBuffer = new byte[SCREEN_XSIZE * SCREEN_YSIZE];
-    memset(Engine.FrameBuffer, 0, (SCREEN_XSIZE * SCREEN_YSIZE) * sizeof(byte));
-    OutputBuffer = new ushort[SCREEN_XSIZE * SCREEN_YSIZE];
-    memset(OutputBuffer, 0, (SCREEN_XSIZE * SCREEN_YSIZE) * sizeof(ushort));
-    return true;
+    // (Plus) No window: only the frame buffers (SetScreenSize() has set the width),
+    // from malloc() (the host's lent memory first: NexusCore.cpp).
+    Engine.FrameBuffer = (byte *)calloc(SCREEN_XSIZE * SCREEN_YSIZE, sizeof(byte));
+    OutputBuffer       = (ushort *)calloc(SCREEN_XSIZE * SCREEN_YSIZE, sizeof(ushort));
+    return Engine.FrameBuffer && OutputBuffer;
 }
 
 // (Plus) The decompilation's 16-bit colour mode, into OutputBuffer: the palette
@@ -48,9 +47,9 @@ void FlipScreen() {
 }
 
 void ReleaseRenderDevice() {
-    delete[] Engine.FrameBuffer;
+    free(Engine.FrameBuffer);
     Engine.FrameBuffer = nullptr;
-    delete[] OutputBuffer;
+    free(OutputBuffer);
     OutputBuffer = nullptr;
 }
 

@@ -23,12 +23,29 @@
 namespace RSDKv2Host
 {
 
+/** A block of memory the host lends the core (Host::memory). */
+struct MemoryRegion {
+    void *start = nullptr;
+    size_t size = 0;
+};
+
+/** How many blocks the host may lend (Host::memory). */
+const int kMaxMemoryRegions = 4;
+
 /** What the core needs from the host. */
 struct Host {
     /** Opens a file like fopen() (the data file, with its full path). */
     FILE *(*openFile)(const char *path, const char *mode) = nullptr;
     /** Writes a line to the log (no trailing newline). */
     void (*log)(const char *text) = nullptr;
+    /**
+     * Memory the core allocates from first (all of its heap allocations), and
+     * only then from malloc(): blocks the host does not use while the core runs
+     * (on the Wii, the RSDKv5 storage pools Sonic Mania would use, as the heap
+     * has little left besides them). Lent from Init() until Release() returns;
+     * unused entries have a null start.
+     */
+    MemoryRegion memory[kMaxMemoryRegions];
 };
 
 /** The buttons the game reads (RSDKv2's InputButtons), held or not this frame. */

@@ -383,6 +383,12 @@ bool LoadFile2(const char *filePath, FileInfo *fileInfo) {
             return false;
         }
         fileInfo->fileBuffer = (byte *)malloc(fileInfo->vFileSize);
+        if (!fileInfo->fileBuffer) { // (Plus) Checked: the Wii has little memory.
+            fClose(fileInfo->cFileHandle);
+            fileInfo->cFileHandle = NULL;
+            PrintLog("Not enough memory for file '%s'", filePathBuf);
+            return false;
+        }
         FileRead2(fileInfo, fileInfo->fileBuffer, fileInfo->vFileSize, false);
         fileInfo->readPos        = 0;
         fileInfo->bufferPosition = 0;
@@ -404,6 +410,12 @@ bool LoadFile2(const char *filePath, FileInfo *fileInfo) {
         fileInfo->virtualFileOffset = 0;
         fileInfo->bufferPosition    = 0;
         fileInfo->fileBuffer        = (byte *)malloc(fileInfo->vFileSize);
+        if (!fileInfo->fileBuffer) { // (Plus) Checked, as above.
+            fClose(fileInfo->cFileHandle);
+            fileInfo->cFileHandle = NULL;
+            PrintLog("Not enough memory for file '%s'", filePathBuf);
+            return false;
+        }
         FileRead2(fileInfo, fileInfo->fileBuffer, fileInfo->vFileSize, false);
         fileInfo->readPos        = 0;
         fileInfo->bufferPosition = 0;

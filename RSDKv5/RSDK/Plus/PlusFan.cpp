@@ -128,11 +128,63 @@ FILE *OpenFanFile(const char *path, const char *mode) { return OpenUserFile(path
 
 void LogFanLine(const char *text) { PrintLog(PRINT_NORMAL, "[Nexus] %s", text); }
 
+// ---------------------
+// Memory
+// ---------------------
+//
+// Sonic Nexus needs about 14 MB while it plays (7.5 MB of tables, its sound
+// effects converted for the mixer, its music), and on the Wii the heap has
+// little left besides the RSDKv5 storage pools Sonic Mania uses (about
+// 38 MB there): after a session of Sonic Mania, entering a stage ran out of
+// memory and crashed. Those pools sit unused while a fan game runs (switching
+// games empties the stage and sound effect pools), so the core is lent the
+// empty ones (RSDKv2Host::Host::memory) and allocates from them first. Their
+// limit is 0 meanwhile, so nothing else can take space in them, and they are
+// given back, empty, when the game stops.
+
+/** A storage pool lent to the core, with the limit it gets back. */
+struct LentPool {
+    StorageDataSets set;
+    uint32 limit;
+};
+
+/** The pools lent to the running fan game (LendStoragePools()). */
+std::vector<LentPool> lentPools;
+
+/** Gives the lent pools back (after RSDKv2Host::Release(): the core keeps nothing in them). */
+void ReturnStoragePools()
+{
+    for (const LentPool &pool : lentPools) dataStorage[pool.set].storageLimit = pool.limit;
+    lentPools.clear();
+}
+
+/** Lends @p host the storage pools nothing uses now (no entries in them). */
+void LendStoragePools(RSDKv2Host::Host &host)
+{
+    ReturnStoragePools();
+    const StorageDataSets sets[] = { DATASET_STG, DATASET_SFX, DATASET_TMP };
+    int32 count = 0;
+    uint32 total = 0;
+    for (StorageDataSets set : sets) {
+        DataStorage &pool = dataStorage[set];
+        if (!pool.memoryTable || pool.entryCount || pool.usedStorage || !pool.storageLimit || count >= RSDKv2Host::kMaxMemoryRegions)
+            continue;
+        host.memory[count].start = pool.memoryTable;
+        host.memory[count].size  = pool.storageLimit;
+        ++count;
+        total += pool.storageLimit;
+        lentPools.push_back({ set, pool.storageLimit });
+        pool.storageLimit = 0;
+    }
+    PrintLog(PRINT_NORMAL, "[Plus] Lent %d storage pools (%u KB) to the fan game", count, total / 1024);
+}
+
 /** Stops the hosted core (leaving the game, or at shutdown). */
 void StopFanGame()
 {
     fanAudioActive = false;
     RSDKv2Host::Release();
+    ReturnStoragePools();
 }
 
 /** Fills the screen with black (behind the game's centred picture, or when it could not start). */
@@ -189,7 +241,9 @@ bool32 RSDK::Plus::StartFanGame()
     RSDKv2Host::Host host;
     host.openFile = OpenFanFile;
     host.log      = LogFanLine;
+    LendStoragePools(host);
     if (!game || !RSDKv2Host::Init(host, UserPath(game->path).c_str(), kFanScreenWidth)) {
+        ReturnStoragePools(); // Init() released the core.
         PrintLog(PRINT_NORMAL, "[Plus] Could not start %s", CurrentGameId().c_str());
         ClearFanScreen();
         OpenMenu();

@@ -538,7 +538,13 @@ void LoadSfx(char *filePath, byte sfxID)
     StrAdd(fullPath, filePath);
 
     if (LoadFile(fullPath, &info)) {
-        byte *sfx = new byte[info.fileSize];
+        // (Plus) From malloc() (the host's lent memory first), and checked.
+        byte *sfx = (byte *)malloc(info.fileSize);
+        if (!sfx) {
+            CloseFile();
+            PrintLog("Not enough memory for sfx: %s", info.fileName);
+            return;
+        }
         FileRead(sfx, info.fileSize);
         CloseFile();
 
@@ -549,7 +555,7 @@ void LoadSfx(char *filePath, byte sfxID)
 
         size_t length  = 0;
         Sint16 *buffer = DecodeWav(sfx, info.fileSize, &length);
-        delete[] sfx;
+        free(sfx);
         if (!buffer) {
             PrintLog("Unable to read sfx: %s", info.fileName);
             return;
